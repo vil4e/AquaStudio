@@ -1,0 +1,16 @@
+[package]
+name = "aqua"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+eframe = { version = "=0.38.1", default-features = false, features = ["wgpu_no_default_features", "clipboard", "default_fonts"] }
+wgpu = { version = "=30.0.2", default-features = false, features = ["std", "vulkan", "wgsl"] }
+bytemuck = { version = "1.25", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rfd = { version = "=0.18.0", default-features = false }
+image = { version = "=0.25.10", default-features = false, features = ["png"] }
+
+[profile.release]
+opt-level = 2

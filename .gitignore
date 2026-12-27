@@ -1,0 +1,5 @@
+/target/
+*.pdb
+*.exe
+*.aqua.tmp
+Thumbs.db
