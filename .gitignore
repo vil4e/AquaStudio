@@ -3,3 +3,5 @@
 *.exe
 *.aqua.tmp
 Thumbs.db
+Aqua.recent.json
+*.dll

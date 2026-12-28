@@ -37,6 +37,7 @@ pub fn fonts(ctx: &Context) {
         s.visuals.override_text_color = Some(col(INK));
         s.visuals.extreme_bg_color = Color32::WHITE;
         s.visuals.selection.bg_fill = col(0x81cef6);
+        s.visuals.widgets.open.weak_bg_fill = col(0x9edfff);
         s.visuals.widgets.inactive.weak_bg_fill = col(0xe4f6ff);
         s.visuals.widgets.inactive.bg_stroke = Stroke::new(1., col(0x90c1de));
         s.visuals.widgets.inactive.fg_stroke = Stroke::new(1., col(INK));
@@ -312,8 +313,14 @@ pub fn button(ui: &mut Ui, r: Rect, s: &str, tone: u8, tip: &str) -> bool {
     a.clicked()
 }
 pub fn panel(p: &Painter, r: Rect, s: &str) {
-    p.rect_filled(r.translate(vec2(0., 2.)), 11, Color32::from_black_alpha(24));
-    grad(p, r, 11., &[(0., 0xfaffff), (1., 0xe3f5ff)]);
+    p.rect_filled(r.translate(vec2(0., 2.)), 11, Color32::from_black_alpha(16));
+    p.rect_filled(r, 11, Color32::from_rgba_unmultiplied(244, 253, 255, 196));
+    p.rect_stroke(
+        r.shrink(1.),
+        10,
+        (1., Color32::from_white_alpha(203)),
+        StrokeKind::Inside,
+    );
     glass(p, rect(r.left(), r.top(), r.width(), 34.), 9, 1);
     edge(p, r, 10, 0x68a6cc);
     label(p, r.left() + 13., r.top() + 17., s, 15., WHITE, true);

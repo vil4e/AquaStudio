@@ -7,6 +7,7 @@ use crate::{
     scene::{Game, Kind, LIMIT, Object, PALETTE, Scene, UP, V},
     skin::*,
 };
+use aqua::logic::{Op, WidgetType};
 use eframe::egui::*;
 use std::path::PathBuf;
 
@@ -104,14 +105,14 @@ fn turn(c: &mut Camera, d: Vec2) {
     c.pitch = (c.pitch + d.y * 0.006).clamp(-1.32, 1.53);
 }
 impl Studio {
-    fn note(&mut self, n: impl ToString) {
+    pub fn note(&mut self, n: impl ToString) {
         self.ed.note = n.to_string();
         self.ed.until = self.clock.elapsed().as_secs_f32() + 5.;
     }
     fn dirty(&self) -> bool {
         self.ed.saved.as_ref() != Some(&self.scene)
     }
-    fn discard(&self) -> bool {
+    pub fn discard(&self) -> bool {
         !self.dirty()
             || rfd::MessageDialog::new()
                 .set_title("Aqua Studio")
@@ -120,13 +121,19 @@ impl Studio {
                 .show()
                 == rfd::MessageDialogResult::Yes
     }
-    fn replace(&mut self, scene: Scene, path: Option<PathBuf>) {
+    pub fn replace(&mut self, scene: Scene, path: Option<PathBuf>) {
         self.ed = Editor {
             saved: Some(scene.clone()),
             device: self.ed.device.clone(),
             ..Default::default()
         };
         self.cam = Camera::default();
+        self.reset_tools();
+        self.home.visible = false;
+        self.home.error.clear();
+        if let Some(p) = &path {
+            self.home.remember(p)
+        }
         self.path = path;
         self.scene = scene;
     }
@@ -153,6 +160,7 @@ impl Studio {
         match result {
             Ok(()) => {
                 if !export {
+                    self.home.remember(&path);
                     self.path = Some(path.clone());
                     self.ed.saved = Some(self.scene.clone())
                 }
@@ -165,7 +173,7 @@ impl Studio {
             }),
         }
     }
-    fn checkpoint(&mut self, before: Scene) {
+    pub fn checkpoint(&mut self, before: Scene) {
         if self.ed.history.len() >= 64 {
             self.ed.history.remove(0);
         }
@@ -223,7 +231,7 @@ impl Studio {
         };
         self.insert(Object::new(k, limited(p)))
     }
-    fn start(&mut self) {
+    pub fn start(&mut self) {
         self.ed.play_cam = Camera {
             pitch: 0.32,
             ..Default::default()
@@ -233,6 +241,8 @@ impl Studio {
         self.ed.waiting_jump = false;
         self.ed.paused = false;
         self.game = Some(Game::new(&self.scene));
+        self.desk.tab = 0;
+        self.boot();
     }
     fn controls(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
@@ -644,7 +654,7 @@ impl Studio {
             self.ed.drag = None
         }
     }
-    fn scene_view(&mut self, ui: &mut Ui, frame: &eframe::Frame, r: Rect, c: Camera, t: f32) {
+    pub fn scene_view(&mut self, ui: &mut Ui, frame: &eframe::Frame, r: Rect, c: Camera, t: f32) {
         let scale = ui
             .ctx()
             .pixels_per_point()
@@ -653,14 +663,20 @@ impl Studio {
             (r.width() * scale).round().max(1.) as u32,
             (r.height() * scale).round().max(1.) as u32,
         ];
+        let displayed = if self.game.is_some() {
+            self.desk.live.as_ref().unwrap_or(&self.scene)
+        } else {
+            &self.scene
+        };
         let id = self.renderer.draw(
             frame.wgpu_render_state().unwrap(),
-            &self.scene,
+            displayed,
             self.game.as_ref(),
             c,
             t,
             size,
         );
+        self.desk.view = Some((id, r.aspect_ratio()));
         ui.painter().image(
             id,
             r,
@@ -681,6 +697,7 @@ impl Studio {
             &[(0., 0x8ed4f8), (0.44, 0xd9f5ff), (1., 0x88cdef)],
         );
         self.controls(ui);
+        self.nav(ui);
         if self.game.is_some() {
             self.play(ui, frame, t, dt);
             return;
@@ -689,7 +706,7 @@ impl Studio {
         let left = (w * 0.165).clamp(182., 249.);
         let right = (w * 0.18).clamp(216., 264.);
         let x = left + 18.;
-        let y = 73.;
+        let y = 111.;
         let width = w - x - right - 18.;
         let bottom = h - 35.;
         self.hierarchy(ui, rect(9., y, left, bottom - y));
@@ -790,14 +807,16 @@ impl Studio {
             if self.standalone {
                 ctx.send_viewport_cmd(ViewportCommand::Close)
             } else {
+                self.desk.live = None;
                 self.game = None
             }
             return;
         }
-        if self.ed.distance == 0. || ctx.input(|i| i.key_pressed(Key::R)) {
+        let typing = ctx.text_edit_focused();
+        if self.ed.distance == 0. || !typing && ctx.input(|i| i.key_pressed(Key::R)) {
             self.start()
         }
-        if ctx.input(|i| i.key_pressed(Key::P)) {
+        if !typing && ctx.input(|i| i.key_pressed(Key::P)) {
             self.ed.paused = !self.ed.paused
         }
         let paused = self.ed.paused || !ctx.input(|i| i.focused);
@@ -809,14 +828,42 @@ impl Studio {
                 turn(c, input.drag_delta())
             }
             c.pitch = c.pitch.clamp(0.04, 1.26);
-            self.ed.distance =
-                (self.ed.distance - ctx.input(|i| i.smooth_scroll_delta.y) * 0.014).clamp(3., 15.);
-            let dir = direction(&ctx, *c);
-            self.ed.waiting_jump |= ctx.input(|i| i.key_pressed(Key::Space));
+            self.ed.distance = (self.ed.distance
+                - if input.hovered() {
+                    ctx.input(|i| i.smooth_scroll_delta.y) * 0.014
+                } else {
+                    0.
+                })
+            .clamp(3., 15.);
+            let dir = if typing {
+                V::default()
+            } else {
+                direction(&ctx, *c)
+            };
+            self.ed.waiting_jump |= !typing && ctx.input(|i| i.key_pressed(Key::Space));
             self.ed.elapsed += dt;
             const STEP: f32 = 1. / 120.;
             while self.ed.elapsed >= STEP {
-                g.tick(&self.scene, dir, self.ed.waiting_jump, STEP);
+                let live = self.desk.live.as_mut().expect("play session");
+                let rt = &mut self.desk.rt;
+                rt.ttl = (rt.ttl - STEP).max(0.);
+                if !g.won {
+                    let old = g.score;
+                    let jump = self.ed.waiting_jump && g.ground;
+                    if !self.scene.logic.lua.is_empty() {
+                        rt.run("on_update", "", STEP, live, g)
+                    }
+                    g.tick(live, dir, self.ed.waiting_jump, STEP);
+                    if jump {
+                        rt.fire(&self.scene.logic, Op::Jump, "", live, g)
+                    }
+                    for _ in old..g.score {
+                        rt.fire(&self.scene.logic, Op::Star, "", live, g)
+                    }
+                    if g.won {
+                        rt.fire(&self.scene.logic, Op::Win, "", live, g)
+                    }
+                }
                 self.ed.waiting_jump = false;
                 self.ed.elapsed -= STEP
             }
@@ -826,9 +873,39 @@ impl Studio {
         let cam = *c;
         self.scene_view(ui, frame, r, cam, t);
         let p = ui.painter().clone();
-        glass(&p, rect(22., 21., 145., 50.), 24, 1);
-        icon(&p, pos2(51., 46.), 18., Kind::Star);
-        label(&p, 77., 45., format!("{score} / {total}"), 22., WHITE, true);
+        let mut key = None;
+        for (i, item) in self.scene.logic.hud.iter().enumerate() {
+            let area = crate::designer::draw_widget(&p, r, item, score, total, seconds);
+            if !paused
+                && !won
+                && item.kind == WidgetType::Button
+                && ui
+                    .interact(area, ui.scope_id().with(("game-hud", i)), Sense::click())
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                    .clicked()
+            {
+                key = Some(item.key.clone())
+            }
+        }
+        if let Some(id) = key {
+            self.event(Op::Button, &id)
+        }
+        if self.desk.rt.ttl > 0. {
+            let loc = r.center_top() + vec2(0., 80.);
+            let width =
+                (self.desk.rt.banner.chars().count() as f32 * 11. + 45.).min(r.width() - 40.);
+            let box_r = Rect::from_center_size(loc, vec2(width, 43.));
+            p.rect_filled(box_r, 21, Color32::from_rgba_unmultiplied(5, 56, 100, 207));
+            text(
+                &p.with_clip_rect(box_r),
+                loc,
+                Align2::CENTER_CENTER,
+                &self.desk.rt.banner,
+                18.,
+                WHITE,
+                true,
+            );
+        }
         let exit = if self.standalone {
             "Выход"
         } else {
@@ -844,6 +921,7 @@ impl Studio {
             if self.standalone {
                 ctx.send_viewport_cmd(ViewportCommand::Close)
             } else {
+                self.desk.live = None;
                 self.game = None
             }
         }
@@ -908,11 +986,18 @@ impl Studio {
         let ctx = ui.ctx().clone();
         let t = self.clock.elapsed().as_secs_f32();
         let dt = ctx.input(|i| i.unstable_dt).clamp(0., 0.083);
-        if self.game.is_some() {
+        self.poll_script(t);
+        if self.home.visible {
+            self.launcher(ui, frame, t)
+        } else if self.game.is_some() {
+            if !self.standalone && ctx.input(|i| i.modifiers.ctrl && i.key_pressed(Key::S)) {
+                self.save_file(false, false)
+            }
             self.play(ui, frame, t, dt)
         } else {
             self.edit(ui, frame, t, dt)
         }
+        self.windows(&ctx, t);
         if !self.standalone {
             let close = titlebar::window_buttons(ui, if self.game.is_some() { 42. } else { 32. });
             titlebar::resize_edges(ui);

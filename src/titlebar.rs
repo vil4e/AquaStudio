@@ -12,7 +12,7 @@ pub enum Action {
     Play,
 }
 
-fn glint(p: &Painter, center: Pos2, r: f32) {
+pub fn glint(p: &Painter, center: Pos2, r: f32) {
     for d in [Vec2::X, Vec2::Y] {
         let v = d.rot90() * r * 0.19;
         for sign in [1., -1.] {
@@ -24,7 +24,7 @@ fn glint(p: &Painter, center: Pos2, r: f32) {
         }
     }
 }
-fn bubble(p: &Painter, o: Pos2, r: f32) {
+pub fn bubble(p: &Painter, o: Pos2, r: f32) {
     p.circle(
         o,
         r,

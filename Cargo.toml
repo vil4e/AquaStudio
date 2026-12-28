@@ -1,9 +1,12 @@
 [package]
 name = "aqua"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 
 [dependencies]
+mlua = { version = "=0.11.4", features = ["lua54", "vendored"] }
+libloading = "=0.8.9"
+windows-sys = { version = "=0.61.2", features = ["Win32_System_Threading","Win32_System_ProcessStatus","Win32_Media_Audio"] }
 eframe = { version = "=0.38.1", default-features = false, features = ["wgpu_no_default_features", "clipboard", "default_fonts"] }
 wgpu = { version = "=30.0.2", default-features = false, features = ["std", "vulkan", "wgsl"] }
 bytemuck = { version = "1.25", features = ["derive"] }

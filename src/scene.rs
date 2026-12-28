@@ -141,11 +141,13 @@ pub struct Scene {
     pub water: [u8; 3],
     pub bubbles: bool,
     pub grass: bool,
+    #[serde(default)]
+    pub logic: crate::logic::Logic,
 }
 impl Scene {
     pub fn empty() -> Self {
         Self {
-            version: 1,
+            version: 2,
             name: "Новый мир".into(),
             objects: vec![
                 Object::new(Spawn, V(0., 0., 0.)),
@@ -157,6 +159,7 @@ impl Scene {
             water: rgb(0x00c2ee),
             bubbles: true,
             grass: true,
+            logic: Default::default(),
         }
     }
     pub fn demo() -> Self {
@@ -226,7 +229,8 @@ impl Scene {
     }
     pub fn validate(&self) -> io::Result<()> {
         let ok = |v: f32, min, max| (min..=max).contains(&v);
-        if self.version != 1
+        if self.version != 2
+            || !self.logic.valid()
             || self.objects.len() > LIMIT
             || self.objects.first().map(|o| o.kind) != Some(Spawn)
             || self.objects.iter().skip(1).any(|o| o.kind == Spawn)
@@ -248,7 +252,10 @@ impl Scene {
         Ok(())
     }
     fn parse(bytes: &[u8]) -> io::Result<Self> {
-        let s: Self = serde_json::from_slice(bytes)?;
+        let mut s: Self = serde_json::from_slice(bytes)?;
+        if s.version == 1 {
+            s.version = 2;
+        }
         s.validate()?;
         Ok(s)
     }
@@ -265,6 +272,9 @@ impl Scene {
     pub fn save(&self, p: &Path) -> io::Result<()> {
         self.validate()?;
         let bytes = serde_json::to_vec_pretty(self)?;
+        if bytes.len() as u64 > MAX_BYTES {
+            return Err(io::Error::other("Сцена больше 1 МБ"));
+        }
         let tmp = p.with_extension("aqua.tmp");
         let mut out = fs::File::create_new(&tmp)?;
         let res = (|| {
@@ -280,7 +290,12 @@ impl Scene {
     }
     pub fn export(&self, p: &Path) -> io::Result<()> {
         self.validate()?;
+        crate::logic::Script::compile(&self.logic.lua)
+            .map_err(|e| io::Error::other(e.to_string()))?;
         let data = serde_json::to_vec(self)?;
+        if data.len() as u64 > MAX_BYTES {
+            return Err(io::Error::other("Сцена больше 1 МБ"));
+        }
         let mut src = fs::File::open(std::env::current_exe()?)?;
         let mut dest = fs::File::create_new(p)?;
         let result = (|| {

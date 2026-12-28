@@ -192,6 +192,7 @@ pub struct Renderer {
     instances: Buffer,
     target: Option<Target>,
     world: World,
+    timer: Option<crate::gpu_time::Timer>,
 }
 impl Renderer {
     pub fn new(rs: &RenderState) -> Self {
@@ -239,6 +240,7 @@ impl Renderer {
             instances,
             target: None,
             world: World::default(),
+            timer: crate::gpu_time::Timer::new(d),
         }
     }
     fn buffer(d: &Device, size: u64) -> Buffer {
@@ -248,6 +250,9 @@ impl Renderer {
             usage: BufferUsages::VERTEX | BufferUsages::COPY_DST,
             mapped_at_creation: false,
         })
+    }
+    pub fn gpu_ms(&self) -> Option<f32> {
+        self.timer.as_ref().and_then(|q| q.ms)
     }
     pub fn draw(
         &mut self,
@@ -322,6 +327,9 @@ impl Renderer {
             self.instances = Self::buffer(d, data.len().next_power_of_two() as u64)
         }
         rs.queue.write_buffer(&self.instances, 0, data);
+        if let Some(timer) = &mut self.timer {
+            timer.poll(&rs.queue)
+        }
         let mut enc = d.create_command_encoder(&Default::default());
         {
             let mut pass = enc.begin_render_pass(&RenderPassDescriptor {
@@ -343,7 +351,7 @@ impl Renderer {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: self.timer.as_ref().and_then(|q| q.writes()),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -360,7 +368,13 @@ impl Renderer {
                 start = end;
             }
         }
+        if let Some(timer) = &self.timer {
+            timer.resolve(&mut enc)
+        }
         rs.queue.submit([enc.finish()]);
+        if let Some(timer) = &mut self.timer {
+            timer.map()
+        }
         t.id
     }
 }
